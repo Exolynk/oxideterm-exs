@@ -95,6 +95,20 @@ fn painted(spans: &[Span], len: usize) -> Vec<Option<Scope>> {
     out
 }
 
+/// The scope Zed paints for each byte: inner captures over outer ones, and
+/// for the same node the last matching pattern.
+fn painted_zed(spans: &[Span], len: usize) -> Vec<Option<Scope>> {
+    let mut order: Vec<&Span> = spans.iter().collect();
+    order.sort_by(|a, b| a.start.cmp(&b.start).then(b.end.cmp(&a.end)));
+    let mut out = vec![None; len];
+    for span in order {
+        for slot in &mut out[span.start..span.end.min(len)] {
+            *slot = Some(span.scope);
+        }
+    }
+    out
+}
+
 /// Maps the ExS compiler's categories onto OxideTerm's palette.
 fn reference_scope(kind: exs_compiler::HighlightKind) -> Scope {
     use exs_compiler::HighlightKind as K;
@@ -119,8 +133,20 @@ fn sha256(bytes: &[u8]) -> String {
 }
 
 fn run() -> Result<bool, Box<dyn std::error::Error>> {
-    let mut args = std::env::args().skip(1);
-    let dir = PathBuf::from(args.next().ok_or("usage: exs-oxideterm-verify <plugin-dir> [file.exs ...]")?);
+    const USAGE: &str = "usage: exs-oxideterm-verify <plugin-dir> [file.exs ...]\n       exs-oxideterm-verify --zed <highlights.scm> [file.exs ...]";
+    let mut args = std::env::args().skip(1).peekable();
+    if args.peek().map(String::as_str) == Some("--zed") {
+        args.next();
+        let highlights = fs::read_to_string(args.next().ok_or(USAGE)?)?;
+        let files: Vec<PathBuf> = args.map(PathBuf::from).collect();
+        let language = Language::new(unsafe { tree_sitter_language::LanguageFn::from_raw(tree_sitter_exs) });
+        let query = Query::new(&language, &highlights)?;
+        let mut parser = Parser::new();
+        parser.set_language(&language)?;
+        println!("Zed query: {} patterns", query.pattern_count());
+        return compare(&mut parser, &query, &files, painted_zed);
+    }
+    let dir = PathBuf::from(args.next().ok_or(USAGE)?);
     let files: Vec<PathBuf> = args.map(PathBuf::from).collect();
 
     // 1. Manifest and digests, as the host verifies them before loading.
@@ -135,6 +161,19 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
     let highlights = fs::read_to_string(dir.join(highlights_file))?;
     if sha256(&wasm) != language_def["parserSha256"] || sha256(highlights.as_bytes()) != language_def["highlightsSha256"] {
         return Err("checksum mismatch".into());
+    }
+    // Optional file icons (OxideTerm >= 2.4.2): SVG root, size and digest.
+    for (field, digest_field) in [("icon", "iconSha256"), ("iconLight", "iconLightSha256")] {
+        let Some(path) = language_def[field].as_str() else { continue };
+        let bytes = fs::read(dir.join(path))?;
+        let text = std::str::from_utf8(&bytes).map_err(|_| format!("{field} is not UTF-8"))?;
+        if !path.ends_with(".svg") || !text.trim_start().starts_with("<svg") || bytes.len() > 256 * 1024 {
+            return Err(format!("{field} must be an SVG file with an <svg> root, at most 256 KiB").into());
+        }
+        if language_def[digest_field] != sha256(&bytes) {
+            return Err(format!("{digest_field} mismatch").into());
+        }
+        println!("Icon {field}: {path} ok");
     }
     if language_def["grammarName"].as_str().unwrap_or("exs") != "exs" {
         return Err("grammarName must match the exported tree_sitter_exs symbol".into());
@@ -177,20 +216,29 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
     }
 
     // 4. Compare painted colors with the ExS compiler on real files.
+    Ok(compare(&mut parser, &query, &files, painted)? && ok)
+}
+
+fn compare(
+    parser: &mut Parser,
+    query: &Query,
+    files: &[PathBuf],
+    paint: fn(&[Span], usize) -> Vec<Option<Scope>>,
+) -> Result<bool, Box<dyn std::error::Error>> {
     if files.is_empty() {
-        return Ok(ok);
+        return Ok(true);
     }
     let mut confusion: BTreeMap<(Scope, Option<Scope>), usize> = BTreeMap::new();
     let mut examples: BTreeMap<(Scope, Option<Scope>), Vec<String>> = BTreeMap::new();
     let (mut total, mut agree, mut errors) = (0usize, 0usize, 0usize);
-    for path in &files {
+    for path in files {
         let text = fs::read_to_string(path)?;
         let tree = parser.parse(&text, None).ok_or("parse failed")?;
         if tree.root_node().has_error() {
             errors += 1;
             println!("  parse error in {}", path.display());
         }
-        let ours = painted(&highlight_spans(&query, &tree, &text), text.len());
+        let ours = paint(&highlight_spans(query, &tree, &text), text.len());
         // ExS spans nest (a whole path, then its `::`); the innermost one is visible.
         let mut reference = exs_compiler::highlight(exs_compiler::Source::new(path.display().to_string(), text.as_str()));
         reference.sort_by_key(|span| std::cmp::Reverse(span.end - span.start));
@@ -243,7 +291,7 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
             examples[&(*expected, *got)].join("\n                  ")
         );
     }
-    Ok(ok && errors == 0)
+    Ok(errors == 0)
 }
 
 fn main() -> ExitCode {

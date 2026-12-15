@@ -1,7 +1,7 @@
 {
   "id": "com.exolynk.language.exs",
   "name": "ExS Language Support",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Syntax highlighting for ExS (Exolynk Xtension Script) .exs files. ExS is an open-source extension language that compiles scripts to sandboxed WebAssembly: https://github.com/Exolynk/exs",
   "author": "Exolynk",
   "license": "MIT",
@@ -26,7 +26,9 @@
         "exs"
       ],
       "fileNames": [],
-      "highlights": "highlights.scm"
+      "highlights": "highlights.scm",
+      "icon": "icons/exs.svg",
+      "iconLight": "icons/exs_light.svg"
     }
   },
   "engines": {

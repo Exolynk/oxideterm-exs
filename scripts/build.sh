@@ -30,6 +30,9 @@ cp "$GRAMMAR/queries/highlights.scm" "$OUT/highlights.scm"
 cp "$ROOT/LICENSE" "$OUT/LICENSE"
 cp "$ROOT/plugin/NOTICE" "$OUT/NOTICE"
 cp "$ROOT/plugin/sample.json" "$OUT/sample.json"
+# File icons (OxideTerm >= 2.4.2 shows them; older hosts ignore the fields).
+mkdir -p "$OUT/icons"
+cp "$ROOT/assets/exs.svg" "$ROOT/assets/exs_light.svg" "$OUT/icons/"
 
 python3 - "$ROOT/plugin/plugin.json" "$OUT" <<'PY'
 import hashlib, json, os, sys, zipfile
@@ -40,12 +43,16 @@ digest = lambda name: hashlib.sha256(open(os.path.join(out, name), "rb").read())
 language = manifest["contributes"]["language"]
 language["parserSha256"] = digest(manifest["runtime"]["entry"])
 language["highlightsSha256"] = digest(language["highlights"])
+for field in ("icon", "iconLight"):
+    if field in language:
+        language[field + "Sha256"] = digest(language[field])
 with open(os.path.join(out, "plugin.json"), "w") as f:
     json.dump(manifest, f, indent=2)
     f.write("\n")
 
 # The package holds plugin.json at its root. sample.json is only for verification.
 files = ["plugin.json", "parser.wasm", "highlights.scm", "LICENSE", "NOTICE"]
+files += [language[field] for field in ("icon", "iconLight") if field in language]
 archive = os.path.join(os.path.dirname(out), f"{manifest['id']}-{manifest['version']}.zip")
 with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as z:
     for name in files:

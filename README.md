@@ -29,6 +29,7 @@ an OxideTerm language plugin (`runtime.kind: "language"`).
 | `tree-sitter-exs/queries/highlights.scm` | Highlight queries (first capture wins in OxideTerm, so specific rules come first) |
 | `tree-sitter-exs/test/corpus/` | Tree-sitter parser tests |
 | `plugin/` | Manifest template, NOTICE and the highlight sample OxideTerm's checker uses |
+| `assets/exs.svg`, `assets/exs_light.svg` | File icons for dark and light themes (shown by OxideTerm 2.4.2 and later) |
 | `scripts/build.sh` | Builds `dist/com.exolynk.language.exs/` and the release ZIP |
 | `verify/` | Checks the built plugin like the host does and compares it with the ExS compiler's highlighter |
 
@@ -83,6 +84,10 @@ Portable installs and custom data directories use `<data-dir>/plugins/` instead.
 Then open **Plugin Manager**, reload or enable *ExS Language Support*, and open a
 `.exs` file. Plugin languages take precedence over OxideTerm's legacy `.exs` → Elixir
 association.
+
+From OxideTerm 2.4.2 on, `.exs` files also show the ExS file icon (instead of the Elixir
+icon) in the file manager, SFTP list, IDE tree and tabs. Older versions ignore the icon
+fields and keep working with highlighting only.
 
 ## Release
 
